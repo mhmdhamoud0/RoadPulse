@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 /// Tunable values in one place. Changing a number here changes the
 /// behaviour everywhere, which makes it easy to adjust after road testing.
 class AppConstants {
@@ -35,8 +37,16 @@ class AppConstants {
   // ---- GPS ----
 
   /// A GPS position older than this is treated as "no current position"
-  /// (e.g. signal lost in a tunnel), so we never show a stale speed.
-  static const gpsFreshness = Duration(seconds: 5);
+  /// (e.g. signal lost in a tunnel), so we never show a stale speed or pin.
+  /// Phones send a GPS update every second, so 5 s is plenty. Browsers on a
+  /// laptop only send a new position when it changes, which is rare when
+  /// the laptop sits on a desk, so allow 2 minutes there.
+  static const gpsFreshness =
+      kIsWeb ? Duration(minutes: 2) : Duration(seconds: 5);
+
+  /// A report can reuse a position the map received this recently instead
+  /// of waiting for a brand-new fix.
+  static const reusePositionFor = Duration(seconds: 30);
 
   // ---- Bump detection (used by sensor_service.dart) ----
 

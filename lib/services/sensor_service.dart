@@ -90,11 +90,9 @@ enum DriveStatus {
   /// Not driving.
   idle,
 
-  /// Listening to the accelerometer.
+  /// A drive is in progress (timer, speed, manual reports). Bump detection
+  /// also runs if the device has a motion sensor (see `sensorAvailable`).
   running,
-
-  /// The device sent no motion data (e.g. a desktop browser).
-  sensorUnavailable,
 }
 
 /// Runs a "drive": listens to the real accelerometer, feeds [BumpDetector],
@@ -113,6 +111,10 @@ class SensorService extends ChangeNotifier {
   DriveStatus _status = DriveStatus.idle;
   DriveStatus get status => _status;
   bool get isRunning => _status == DriveStatus.running;
+
+  /// False when the device sent no motion data (e.g. Chrome on a laptop).
+  /// The drive keeps running; only automatic bump detection is off.
+  bool sensorAvailable = true;
 
   /// When true (default), bumps only count above the minimum speed.
   /// Turning it off lets you demo detection while standing still; the
@@ -140,6 +142,7 @@ class SensorService extends ChangeNotifier {
     lastIncidentId = null;
     liveShock = 0;
     _gotSample = false;
+    sensorAvailable = true;
     _status = DriveStatus.running;
     notifyListeners();
 
@@ -239,9 +242,12 @@ class SensorService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// No motion data: stop listening to the sensor, but keep the drive
+  /// itself running (timer, speed, Mark pothole, Traffic still work).
   void _markUnavailable() {
     _cancel();
-    _status = DriveStatus.sensorUnavailable;
+    sensorAvailable = false;
+    liveShock = 0;
     notifyListeners();
   }
 

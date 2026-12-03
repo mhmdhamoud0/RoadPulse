@@ -75,25 +75,27 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
       listenable: Listenable.merge([_sensor, LocationService.instance]),
       builder: (context, _) {
         final running = _sensor.isRunning;
+        final detecting = running && _sensor.sensorAvailable;
         return PageScaffold(
           title: 'Drive mode',
-          subtitle: switch (_sensor.status) {
-            DriveStatus.running => 'Detecting bumps automatically',
-            DriveStatus.idle => 'Start a drive to detect bumps',
-            DriveStatus.sensorUnavailable => 'Motion sensor unavailable',
-          },
+          subtitle: !running
+              ? 'Start a drive to detect bumps'
+              : detecting
+                  ? 'Detecting bumps automatically'
+                  : 'Drive on · no motion sensor on this device',
           body: ListView(
             padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs,
                 AppSpacing.md, AppSpacing.navClearance),
             children: [
               const LocationBanner(),
-              if (_sensor.status == DriveStatus.sensorUnavailable) ...[
+              if (!_sensor.sensorAvailable) ...[
                 const _SensorUnavailableCard(),
                 const SizedBox(height: AppSpacing.md),
               ],
               _SpeedCard(
                 speedKmh: LocationService.instance.speedKmh,
                 running: running,
+                detecting: detecting,
               ),
               const SizedBox(height: AppSpacing.md),
               _StartStopButton(
@@ -147,7 +149,7 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
               const SizedBox(height: AppSpacing.md),
               _ShockMeter(
                 shock: _sensor.liveShock,
-                active: running,
+                active: detecting,
                 ignoredWhileSlow: _sensor.ignoredWhileSlow,
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -177,10 +179,17 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
 // =======================================================================
 
 class _SpeedCard extends StatelessWidget {
-  const _SpeedCard({required this.speedKmh, required this.running});
+  const _SpeedCard({
+    required this.speedKmh,
+    required this.running,
+    required this.detecting,
+  });
 
   final double? speedKmh;
   final bool running;
+
+  /// Running *and* the motion sensor is sending data.
+  final bool detecting;
 
   @override
   Widget build(BuildContext context) {
@@ -230,10 +239,16 @@ class _SpeedCard extends StatelessWidget {
             ),
           ),
           StatusPill(
-            label: running
+            label: detecting
                 ? 'Detection on'
-                : (speed == null ? 'Waiting for GPS speed' : 'Detection off'),
-            color: running ? AppColors.accent : AppColors.textSecondary,
+                : running
+                    ? 'Drive on · no motion sensor'
+                    : (speed == null ? 'Waiting for GPS speed' : 'Detection off'),
+            color: detecting
+                ? AppColors.accent
+                : running
+                    ? AppColors.bump
+                    : AppColors.textSecondary,
           ),
         ],
       ),
@@ -542,9 +557,10 @@ class _SensorUnavailableCard extends StatelessWidget {
           SizedBox(width: 12),
           Expanded(
             child: Text(
-              'This device sent no motion-sensor data, so bumps cannot be '
-              'detected here. Use an Android phone. You can still mark '
-              'potholes and report traffic manually.',
+              'This device has no motion sensor (e.g. a laptop), so bumps '
+              'cannot be detected automatically here; use an Android phone '
+              'for that. The drive keeps running: you can still mark '
+              'potholes and report traffic.',
               style: TextStyle(fontSize: 13, height: 1.4),
             ),
           ),
