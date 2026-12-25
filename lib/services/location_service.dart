@@ -178,7 +178,8 @@ class LocationService extends ChangeNotifier {
     _subscription = null;
   }
 
-  /// Opens the right settings page for the current problem.
+  /// Opens the right settings page for the current problem. Phones only:
+  /// browsers don't support this (LocationBanner shows help there instead).
   Future<void> openSettings() async {
     if (_status == LocationStatus.serviceDisabled) {
       await Geolocator.openLocationSettings();
@@ -190,9 +191,13 @@ class LocationService extends ChangeNotifier {
   /// Short, user-facing explanation of the current status.
   String get statusMessage => switch (_status) {
         LocationStatus.unknown => 'Checking location…',
-        LocationStatus.serviceDisabled => 'Location is turned off on this phone.',
+        LocationStatus.serviceDisabled => kIsWeb
+            ? 'Location is unavailable in this browser.'
+            : 'Location is turned off on this phone.',
         LocationStatus.denied => 'RoadPulse needs location access to place incidents on the map.',
-        LocationStatus.deniedForever => 'Location access was blocked. Enable it in app settings.',
+        LocationStatus.deniedForever => kIsWeb
+            ? 'Location access was blocked in this browser.'
+            : 'Location access was blocked. Enable it in app settings.',
         LocationStatus.granted => 'Location active',
       };
 

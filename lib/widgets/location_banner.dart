@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../services/location_service.dart';
@@ -36,14 +37,53 @@ class LocationBanner extends StatelessWidget {
                     style: const TextStyle(fontSize: 13)),
               ),
               TextButton(
-                onPressed:
-                    canAskAgain ? location.startTracking : location.openSettings,
-                child: Text(canAskAgain ? 'Allow' : 'Settings'),
+                onPressed: canAskAgain
+                    ? location.startTracking
+                    // A website can't open the browser's settings, so on the
+                    // web we explain the steps instead.
+                    : kIsWeb
+                        ? () => _showBrowserHelp(context)
+                        : location.openSettings,
+                child: Text(canAskAgain
+                    ? 'Allow'
+                    : kIsWeb
+                        ? 'How to fix'
+                        : 'Settings'),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  /// Web only: how to allow location in the browser, with a retry button.
+  void _showBrowserHelp(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Allow location'),
+        content: const Text(
+          '1. Click the icon to the left of the web address.\n'
+          '2. Set Location to Allow.\n'
+          '3. Come back here and press Try again.\n\n'
+          'Still blocked? Check that location is on in your device settings, '
+          'then reload the page.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              LocationService.instance.startTracking();
+            },
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
     );
   }
 }
