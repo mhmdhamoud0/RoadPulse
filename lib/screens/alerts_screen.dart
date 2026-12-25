@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import '../models/road_incident.dart';
 import '../services/incident_service.dart';
 import '../services/location_service.dart';
+import '../services/notification_service.dart';
 import '../utils/app_constants.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
@@ -20,14 +21,34 @@ typedef _Alert = ({RoadIncident incident, double? meters});
 class AlertsScreen extends StatelessWidget {
   const AlertsScreen({super.key});
 
+  static Future<void> _toggleNotifications(BuildContext context) async {
+    final notifications = NotificationService.instance;
+    final messenger = ScaffoldMessenger.of(context);
+    String message;
+    try {
+      if (notifications.isEnabled) {
+        await notifications.turnOff();
+        message = 'Traffic notifications are off';
+      } else if (await notifications.turnOn()) {
+        message = 'You will hear about confirmed traffic near you';
+      } else {
+        message = 'Allow notifications for RoadPulse in your phone settings';
+      }
+    } catch (_) {
+      message = 'That did not work. Check your internet connection';
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = IncidentService.instance;
     final location = LocationService.instance;
+    final notifications = NotificationService.instance;
 
     // Rebuild when records change or when you move.
     return ListenableBuilder(
-      listenable: Listenable.merge([service, location]),
+      listenable: Listenable.merge([service, location, notifications]),
       builder: (context, _) {
         final position = location.lastPosition;
         final alerts = _withDistances(service.visible, position);
@@ -44,6 +65,18 @@ class AlertsScreen extends StatelessWidget {
 
         return PageScaffold(
           title: 'Alerts',
+          actions: [
+            if (notifications.isAvailable)
+              HeaderIconButton(
+                icon: notifications.isEnabled
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_off_outlined,
+                tooltip: notifications.isEnabled
+                    ? 'Turn off traffic notifications'
+                    : 'Turn on traffic notifications',
+                onPressed: () => _toggleNotifications(context),
+              ),
+          ],
           subtitle: service.isConnected
               ? 'Reported by you and drivers nearby'
               : 'Road problems you recorded, nearest first',

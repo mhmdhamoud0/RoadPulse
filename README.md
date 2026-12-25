@@ -4,7 +4,7 @@
 
 RoadPulse uses the phone's accelerometer and GPS to detect bumps automatically while you drive, lets you report traffic in one tap, and shows everything on a map, in a filterable log and in a shareable report.
 
-CSCI410 Mobile Application – Project 1 · Flutter / Dart · Android
+Flutter / Dart · Android
 
 ---
 
@@ -36,6 +36,10 @@ Changes appear instantly, then join a queue that is uploaded when there is inter
 - Several reports of the same bump or pothole within 15 m are shown as one pin.
 - Traffic reports disappear after 1 hour. Each "still there" vote keeps them for another hour, up to 6 hours.
 
+Two extras are built in but off until you set them up (see [docs/RELEASE.md](docs/RELEASE.md)):
+- **Email accounts:** keep your records after a reinstall, with a code by email instead of a password.
+- **Traffic notifications:** also when the app is closed, after two drivers confirm a report. Phones follow map squares of about 3 km, so their position is not sent to our database or to other drivers.
+
 To change the database, add a new numbered file to `supabase/migrations` instead of editing tables in the dashboard. Then the whole database can always be rebuilt from this repository.
 
 ### Security and privacy
@@ -55,8 +59,8 @@ The app is not trusted: every rule is enforced by the server, in `supabase/migra
 | Leaking the admin key | The app refuses to connect with a secret/service key |
 
 Known limits:
-- Someone can still send a false report, or create several anonymous accounts. Turn on CAPTCHA protection before a public release.
-- Records belong to an anonymous account on the phone. Uninstalling the app or clearing its data loses access to them.
+- Someone can still send a false report, or create several anonymous accounts. Turn on the CAPTCHA before a public release.
+- Without an email address, records belong to an anonymous account on the phone. Uninstalling the app or clearing its data loses access to them.
 - Place names you type are visible to nearby drivers, so don't enter private information.
 
 ---
@@ -147,6 +151,8 @@ lib/
 | `supabase_flutter` | Online database and anonymous sign-in |
 | `flutter_secure_storage` | Encrypted storage for the login and upload queue |
 | `uuid` | Unique record ids |
+| `firebase_core` + `firebase_messaging` | Traffic notifications |
+| `webview_flutter` | CAPTCHA before creating an account |
 
 ---
 

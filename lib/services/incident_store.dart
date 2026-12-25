@@ -37,6 +37,23 @@ abstract class IncidentStore {
   /// Says whether another driver's report is still there.
   Future<void> vote(String incidentId, bool stillThere);
 
+  /// The address of your account, or null while it is anonymous.
+  String? get accountEmail;
+
+  /// Emails a login code. Returns true when the address already has an
+  /// account, and false when it will be added to the current one.
+  Future<bool> sendEmailCode(String email);
+
+  /// Finishes adding the address, or signs in to the account it already has.
+  Future<void> verifyEmailCode(String email, String code,
+      {required bool hasAccount});
+
+  /// Deletes the anonymous account that this phone used before signing in to
+  /// an existing one.
+  Future<void> discardPreviousAccount();
+
+  Future<void> signOut();
+
   /// Erases your account and everything in the database that belongs to it.
   Future<void> deleteAccount();
 

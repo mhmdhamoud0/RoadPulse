@@ -9,6 +9,7 @@ import 'package:roadpulse_app/services/incident_service.dart';
 import 'package:roadpulse_app/services/incident_store.dart';
 import 'package:roadpulse_app/utils/cloud_config.dart';
 import 'package:roadpulse_app/utils/place_name.dart';
+import 'package:roadpulse_app/widgets/account_section.dart';
 import 'package:roadpulse_app/widgets/incident_details_sheet.dart';
 import 'package:roadpulse_app/widgets/your_data_sheet.dart';
 
@@ -51,6 +52,36 @@ class _FakeStore implements IncidentStore {
 
   @override
   Future<void> vote(String incidentId, bool stillThere) async => _checkOnline();
+
+  @override
+  String? accountEmail;
+  bool wrongCode = false;
+
+  /// The records of the account that already has the email address.
+  final otherAccount = <String, RoadIncident>{};
+  var discarded = false;
+
+  @override
+  Future<bool> sendEmailCode(String email) async => otherAccount.isNotEmpty;
+
+  @override
+  Future<void> verifyEmailCode(String email, String code,
+      {required bool hasAccount}) async {
+    _checkOnline();
+    if (wrongCode) throw StateError('wrong code');
+    accountEmail = email;
+    if (hasAccount) {
+      rows
+        ..clear()
+        ..addAll(otherAccount);
+    }
+  }
+
+  @override
+  Future<void> discardPreviousAccount() async => discarded = true;
+
+  @override
+  Future<void> signOut() async => accountEmail = null;
 
   @override
   Future<void> deleteAccount() async {
@@ -266,6 +297,56 @@ void main() {
     });
   });
 
+  group('email account', () {
+    test('adding an address keeps the records', () async {
+      service.add(_incident('a'));
+      await service.verifyEmailCode('a@b.c', '123456', hasAccount: false);
+      await pumpEventQueue();
+      expect(service.accountEmail, 'a@b.c');
+      expect(service.incidents.single.id, 'a');
+      expect(store.discarded, isFalse);
+    });
+
+    test('signing in joins the records of both accounts', () async {
+      store.rows['online'] = _incident('online', name: 'Saved earlier');
+      store.otherAccount['other'] = _incident('other', name: 'Old phone');
+      service.add(_incident('new', name: 'This phone'));
+      await pumpEventQueue();
+
+      await service.verifyEmailCode('a@b.c', '123456', hasAccount: true);
+      await pumpEventQueue();
+      const names = {'Saved earlier', 'This phone', 'Old phone'};
+      expect(service.incidents.map((i) => i.placeName).toSet(), names);
+      expect(store.rows.values.map((i) => i.placeName).toSet(), names);
+      expect(store.rows, hasLength(3));
+      expect(store.rows.keys, isNot(contains('new'))); // It got a new id.
+      expect(store.discarded, isTrue);
+    });
+
+    test('a wrong code changes nothing', () async {
+      service.add(_incident('a'));
+      await pumpEventQueue();
+      store.wrongCode = true;
+      await expectLater(
+          service.verifyEmailCode('a@b.c', '0', hasAccount: true),
+          throwsStateError);
+      expect(service.incidents.single.id, 'a');
+      expect(store.discarded, isFalse);
+    });
+
+    test('signing out is refused until everything is saved', () async {
+      store.offline = true;
+      service.add(_incident('a'));
+      await expectLater(service.signOut(), throwsStateError);
+      expect(service.incidents, hasLength(1));
+
+      store.offline = false;
+      await service.signOut();
+      expect(service.incidents, isEmpty);
+      expect(store.rows, hasLength(1)); // Still online.
+    });
+  });
+
   group('on screen', () {
     // The widgets use the shared service, so these tests do too.
     final shared = IncidentService.instance;
@@ -332,6 +413,33 @@ void main() {
       expect(shared.incidents, isEmpty);
       expect(store.rows, isEmpty);
       expect(find.text('All your data was deleted'), findsOneWidget);
+    });
+
+    testWidgets('an email address is added with a code', (tester) async {
+      await shared.connect(store);
+      await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: AccountSection())));
+      await tester.enterText(find.byType(TextField), 'a@example.com');
+      await tester.pump();
+      await tester.tap(find.text('Email me a code'));
+      await settle(tester);
+
+      store.wrongCode = true;
+      await tester.enterText(find.byType(TextField), '111111');
+      await tester.pump();
+      await tester.tap(find.text('Confirm'));
+      await settle(tester);
+      expect(find.textContaining('Check the code'), findsOneWidget);
+
+      store.wrongCode = false;
+      await tester.tap(find.text('Confirm'));
+      await settle(tester);
+      expect(find.text('Signed in as a@example.com'), findsOneWidget);
+      expect(find.textContaining('Check the code'), findsNothing);
+
+      await tester.tap(find.text('Sign out'));
+      await settle(tester);
+      expect(find.text('Email me a code'), findsOneWidget);
     });
   });
 

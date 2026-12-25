@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 
 import 'services/incident_service.dart';
+import 'services/notification_service.dart';
 import 'services/supabase_store.dart';
 import 'utils/app_constants.dart';
 import 'utils/app_theme.dart';
 import 'utils/cloud_config.dart';
 import 'widgets/app_navigation.dart';
+import 'widgets/captcha_dialog.dart';
+
+/// Lets code without a BuildContext open a dialog (the security check).
+final _navigator = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await _connectDatabase();
+  await NotificationService.instance.init();
   runApp(const RoadPulseApp());
 }
 
@@ -17,7 +23,8 @@ Future<void> main() async {
 Future<void> _connectDatabase() async {
   if (CloudConfig.url.isEmpty) return; // No keys.json: nothing to connect to.
   try {
-    await IncidentService.instance.connect(await SupabaseStore.open());
+    await IncidentService.instance.connect(
+        await SupabaseStore.open(captcha: () => showCaptcha(_navigator)));
   } on StateError catch (e) {
     debugPrint('Database is off. ${e.message}');
   } catch (e) {
@@ -72,6 +79,7 @@ class _RoadPulseAppState extends State<RoadPulseApp> {
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messenger,
+      navigatorKey: _navigator,
       theme: AppTheme.dark(),
       home: const AppNavigation(),
     );

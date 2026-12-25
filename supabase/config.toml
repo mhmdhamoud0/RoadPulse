@@ -1,0 +1,4 @@
+# Used by the Supabase CLI ("supabase functions deploy").
+[functions.notify-traffic]
+# The function checks a one-time id itself, see its index.ts.
+verify_jwt = false

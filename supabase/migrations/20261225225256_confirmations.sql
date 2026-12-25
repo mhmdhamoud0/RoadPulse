@@ -16,7 +16,7 @@ revoke all on private.confirmations from public, anon, authenticated;
 
 -- Distance in metres between two positions (haversine formula).
 -- No "set search_path" on purpose: that would stop Postgres from inlining it,
--- which makes the nearby search about 40% slower. It only uses built-in maths.
+-- which makes the nearby search about two thirds slower. It only uses built-in maths.
 create function private.distance_m(
   lat1 double precision, lng1 double precision,
   lat2 double precision, lng2 double precision)

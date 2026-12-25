@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,16 +11,22 @@ import 'incident_store.dart';
 /// The real database. The rules that keep data safe are on the server, in
 /// supabase/migrations; nothing here is relied on for security.
 class SupabaseStore implements IncidentStore {
-  SupabaseStore._(this._client);
+  SupabaseStore._(this._client, this._captcha);
 
   final SupabaseClient _client;
+
+  /// Shows the "are you a person" check, see captcha_dialog.dart.
+  final Future<String?> Function() _captcha;
+  bool _captchaCancelled = false;
+  String? _previousToken;
   Future<void>? _signingIn;
 
   static const _storage = FlutterSecureStorage();
   static const _pendingKey = 'pending_changes';
   static const _timeout = Duration(seconds: 15);
 
-  static Future<SupabaseStore> open() async {
+  static Future<SupabaseStore> open(
+      {required Future<String?> Function() captcha}) async {
     if (!CloudConfig.isUsable) {
       throw StateError('Use an https URL and the PUBLISHABLE key, '
           'never the secret or service_role key.');
@@ -33,18 +40,86 @@ class SupabaseStore implements IncidentStore {
         detectSessionInUri: false,
       ),
     );
-    return SupabaseStore._(Supabase.instance.client);
+    return SupabaseStore._(Supabase.instance.client, captcha);
   }
 
   /// Each phone gets an anonymous account: no email or name is collected.
   /// The shared Future stops two calls from creating two accounts.
   Future<void> _ensureSignedIn() {
     if (_client.auth.currentSession != null) return Future.value();
-    return _signingIn ??= _client.auth
-        .signInAnonymously()
-        .timeout(_timeout)
-        .whenComplete(() => _signingIn = null);
+    return _signingIn ??=
+        _signInAnonymously().whenComplete(() => _signingIn = null);
   }
+
+  Future<void> _signInAnonymously() async {
+    // After "Not now", don't ask again at every sync, only after a restart.
+    if (_captchaCancelled) throw TimeoutException('No security check');
+    final proof = await _captcha();
+    if (proof == null && CloudConfig.captchaKey.isNotEmpty) {
+      _captchaCancelled = true;
+      throw TimeoutException('No security check');
+    }
+    await _client.auth.signInAnonymously(captchaToken: proof).timeout(_timeout);
+  }
+
+  @override
+  String? get accountEmail {
+    final email = _client.auth.currentUser?.email;
+    return email == null || email.isEmpty ? null : email;
+  }
+
+  @override
+  Future<bool> sendEmailCode(String email) async {
+    await _ensureSignedIn();
+    try {
+      await _client.auth
+          .updateUser(UserAttributes(email: email))
+          .timeout(_timeout);
+      return false;
+    } on AuthException catch (e) {
+      if (e.code != 'email_exists') rethrow;
+    }
+    await _client.auth
+        .signInWithOtp(
+            email: email,
+            shouldCreateUser: false,
+            captchaToken: await _captcha())
+        .timeout(_timeout);
+    return true;
+  }
+
+  @override
+  Future<void> verifyEmailCode(String email, String code,
+      {required bool hasAccount}) async {
+    final previous = _client.auth.currentSession;
+    await _client.auth
+        .verifyOTP(
+            email: email,
+            token: code,
+            type: hasAccount ? OtpType.email : OtpType.emailChange)
+        .timeout(_timeout);
+    if (hasAccount && (previous?.user.isAnonymous ?? false)) {
+      _previousToken = previous!.accessToken;
+    }
+  }
+
+  @override
+  Future<void> discardPreviousAccount() async {
+    final token = _previousToken;
+    if (token == null) return;
+    _previousToken = null;
+    // A separate client, because the main one is signed in as someone else.
+    final client = SupabaseClient(CloudConfig.url, CloudConfig.publicKey,
+        accessToken: () async => token);
+    try {
+      await client.rpc<void>('delete_my_account').timeout(_timeout);
+    } finally {
+      await client.dispose();
+    }
+  }
+
+  @override
+  Future<void> signOut() => _client.auth.signOut(scope: SignOutScope.local);
 
   @override
   Future<List<RoadIncident>> fetchMine() async {

@@ -43,7 +43,7 @@ class IncidentService extends ChangeNotifier {
   Timer? _timer;
   bool _uploading = false;
   bool _syncing = false;
-  bool _erasing = false;
+  bool _changingAccount = false;
   bool _mineLoaded = false;
   bool _nearbyLoaded = false;
 
@@ -170,21 +170,88 @@ class IncidentService extends ChangeNotifier {
 
   /// Erases your records online and on this phone. Throws when the server
   /// can't be reached; then nothing is erased.
-  Future<void> eraseMyData() async {
-    if (_erasing) return;
-    _erasing = true; // Stops new uploads, which would recreate records.
+  Future<void> eraseMyData() => _whileNotSyncing(() async {
+        await _store?.deleteAccount();
+        await _forgetLocalRecords();
+      });
+
+  // ---- Account ----
+
+  /// Your email address, or null while the account is anonymous.
+  String? get accountEmail => _store?.accountEmail;
+
+  /// See [IncidentStore.sendEmailCode].
+  Future<bool> sendEmailCode(String email) => _store!.sendEmailCode(email);
+
+  Future<void> verifyEmailCode(String email, String code,
+      {required bool hasAccount}) async {
+    await _whileNotSyncing(() async {
+      // Signing in to another account: first make sure we have everything
+      // that the current one saved online.
+      if (hasAccount && !_mineLoaded) await _loadMine();
+      await _store!.verifyEmailCode(email, code, hasAccount: hasAccount);
+      if (hasAccount) await _moveRecordsToNewAccount();
+    });
+    notifyListeners();
+    unawaited(sync());
+  }
+
+  /// The records on this phone join the ones of the account you signed in to.
+  Future<void> _moveRecordsToNewAccount() async {
+    // New ids, because the old ones still exist in the previous account.
+    final moved = [for (final i in _incidents) i.withId(newId())];
+    _incidents
+      ..clear()
+      ..addAll(moved);
+    _deletedIds.clear();
+    _pending
+      ..clear()
+      ..addAll({
+        for (final i in moved) i.id: PendingChange(ChangeKind.insert, i),
+      });
+    _nearby = [];
+    _mineLoaded = false; // Load what the account already had.
+    await _savePending(); // Only then can the originals be deleted.
+    try {
+      await _store!.discardPreviousAccount();
+    } catch (e) {
+      // Harmless: an unused anonymous account stays behind.
+      debugPrint('Old account not deleted: ${e.runtimeType}');
+    }
+  }
+
+  /// Leaves the account, which keeps its records online. Throws when some of
+  /// them are not saved there yet.
+  Future<void> signOut() async {
+    await _upload();
+    await _whileNotSyncing(() async {
+      if (_pending.isNotEmpty) throw StateError('Not everything is saved');
+      await _store!.signOut();
+      await _forgetLocalRecords();
+    });
+  }
+
+  Future<void> _forgetLocalRecords() async {
+    _incidents.clear();
+    _pending.clear();
+    _deletedIds.clear();
+    _nearby = [];
+    notifyListeners();
+    if (_store != null) await _savePending();
+  }
+
+  /// Runs [action] while nothing is uploaded, so that no record can end up in
+  /// the wrong account or come back after it was erased.
+  Future<void> _whileNotSyncing(Future<void> Function() action) async {
+    if (_changingAccount) throw StateError('Already busy');
+    _changingAccount = true;
     try {
       while (_uploading || _syncing) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
-      await _store?.deleteAccount();
-      _incidents.clear();
-      _pending.clear();
-      _deletedIds.clear();
-      notifyListeners();
-      if (_store != null) await _savePending();
+      await action();
     } finally {
-      _erasing = false;
+      _changingAccount = false;
     }
   }
 
@@ -233,7 +300,7 @@ class IncidentService extends ChangeNotifier {
   }
 
   Future<void> sync() async {
-    if (_store == null || _syncing || _erasing) return;
+    if (_store == null || _syncing || _changingAccount) return;
     _syncing = true;
     try {
       await _upload();
@@ -276,7 +343,7 @@ class IncidentService extends ChangeNotifier {
 
   Future<void> _upload() async {
     // The loop below picks up new changes itself.
-    if (_uploading || _erasing) return;
+    if (_uploading || _changingAccount) return;
     _uploading = true;
     try {
       while (_pending.isNotEmpty) {

@@ -10,6 +10,17 @@ class CloudConfig {
   static final publicKey =
       const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY').trim();
 
+  /// Optional: the site key of a Cloudflare Turnstile widget (not secret).
+  static final captchaKey = _onlyKeyCharacters(
+      const String.fromEnvironment('TURNSTILE_SITE_KEY').trim());
+
+  /// Optional: "on" once the project can send login codes by email.
+  static const emailLogin = String.fromEnvironment('EMAIL_LOGIN') == 'on';
+
+  /// The key is placed inside a web page, so refuse anything unexpected.
+  static String _onlyKeyCharacters(String key) =>
+      RegExp(r'^[0-9A-Za-z_-]+$').hasMatch(key) ? key : '';
+
   static bool get isUsable => isHttps(url) && isPublicKey(publicKey);
 
   /// Reports contain positions, so never send them over plain http.

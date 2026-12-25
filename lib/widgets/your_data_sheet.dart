@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../services/incident_service.dart';
+import '../services/notification_service.dart';
 import '../utils/app_theme.dart';
+import '../utils/cloud_config.dart';
+import 'account_section.dart';
 
 /// Explains what is stored online, and lets the user erase all of it.
 void showYourData(BuildContext context) {
@@ -53,6 +56,7 @@ class _YourDataSheetState extends State<_YourDataSheet> {
     });
     try {
       await IncidentService.instance.eraseMyData();
+      _stopNotifications();
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -68,12 +72,23 @@ class _YourDataSheetState extends State<_YourDataSheet> {
     Navigator.pop(context);
   }
 
+  /// Best effort: the data is already gone, so a failure here (no internet)
+  /// must not say that nothing was deleted.
+  Future<void> _stopNotifications() async {
+    try {
+      await NotificationService.instance.turnOff();
+    } catch (e) {
+      debugPrint('Notifications not fully stopped: ${e.runtimeType}');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg,
+            // Stay above the keyboard while typing.
+            AppSpacing.lg + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -81,14 +96,18 @@ class _YourDataSheetState extends State<_YourDataSheet> {
             Text('Your data', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: AppSpacing.md),
             const Text(
-              'Your records are stored online under an anonymous account that '
-              'only this phone can use. Nearby drivers see the place, type and '
+              'Your records are stored online, in an account without your '
+              'name. Nearby drivers see the place, type and '
               'day of a report (the exact time for traffic), but never who '
               'sent it or your speed.\n\n'
               'Traffic reports are deleted after 30 days. Bumps and potholes '
               'stay until you delete them.',
               style: TextStyle(color: AppColors.textSecondary, height: 1.4),
             ),
+            if (CloudConfig.emailLogin) ...[
+              const SizedBox(height: AppSpacing.lg),
+              const AccountSection(),
+            ],
             if (_failed) ...[
               const SizedBox(height: AppSpacing.md),
               const Text(

@@ -4,11 +4,14 @@ import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { before, beforeEach, test } from 'node:test';
+import { restore, save } from '../backup.mjs';
+import { buildMessage } from '../functions/notify-traffic/message.ts';
 
 const dir = new URL('../migrations/', import.meta.url);
 const migrations = fs.readdirSync(dir).sort()
-  // pg_cron is not available here; the cleanup function itself is tested.
-  .filter((f) => !f.endsWith('_schedule_cleanup.sql'))
+  // pg_cron and pg_net are not available here. The cleanup function itself is
+  // tested, and net.http_post is replaced by one that writes down the calls.
+  .filter((f) => !/_(schedule_cleanup|enable_pg_net)\.sql$/.test(f))
   .map((f) => fs.readFileSync(new URL(f, dir), 'utf8'));
 
 const user = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
@@ -25,9 +28,16 @@ before(async () => {
   // The parts Supabase normally provides. Like Supabase, new tables and
   // functions are open to apps by default, so forgetting a "revoke" fails here.
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role;
+    create schema net;
+    create table net.calls (url text, body jsonb);
+    create function net.http_post(url text, body jsonb) returns bigint language sql as
+      $$ insert into net.calls values (url, body); select 1::bigint $$;
     create schema auth;
-    create table auth.users (id uuid primary key);
+    create table auth.users (id uuid primary key, email text,
+      confirmed boolean generated always as (email is not null) stored);
+    create table auth.identities (id uuid primary key,
+      user_id uuid not null references auth.users (id) on delete cascade);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('app.uid', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated;
@@ -37,8 +47,9 @@ before(async () => {
 });
 
 // ...and emptied before each test. "cascade" clears every table with users in it.
-beforeEach(() => db.exec(`truncate auth.users cascade;
-  insert into auth.users values ('${A}'), ('${B}'), ('${C}'), ('${D}'), ('${E}');`));
+beforeEach(() => db.exec(`truncate auth.users, net.calls cascade;
+  insert into private.settings values ('project_url', 'https://x.test') on conflict do nothing;
+  insert into auth.users (id) values ('${A}'), ('${B}'), ('${C}'), ('${D}'), ('${E}');`));
 
 /** Runs SQL as an app user (null = not signed in). */
 async function as(uid, sql) {
@@ -98,6 +109,8 @@ test('apps cannot reach the private schema', async () => {
     'select * from private.confirmations', 'select * from private.rate_limits',
     'select * from private.live_incidents', 'select private.cleanup()',
     `select private.check_rate('vote', 1, 1)`,
+    'select * from private.push_outbox', 'select * from private.settings',
+    `select * from public.claim_push('${id(1)}')`,
   ]) await fails(as(A, sql), '42501');
 });
 
@@ -179,7 +192,7 @@ test('one person has one vote and can change it', async () => {
 test('"still there" votes outweigh "gone" votes, but only for 30 days', async () => {
   await report(E, 1);
   const extra = [6, 7, 8].map(user);
-  await admin(`insert into auth.users values ${extra.map((u) => `('${u}')`)}`);
+  await admin(`insert into auth.users (id) values ${extra.map((u) => `('${u}')`)}`);
   for (const u of extra) await vote(u, 1, true);
   for (const u of [B, C, D]) await vote(u, 1, false);
   assert.equal((await nearby(A)).length, 1);
@@ -265,4 +278,80 @@ test('deleting your account erases everything of yours and nothing else', async 
     assert.equal((await admin(`select * from ${table} where user_id = '${A}'`)).rows.length, 0, table);
   assert.equal((await admin('select * from public.incidents')).rows.length, 1);
   assert.equal((await admin('select * from auth.users')).rows.length, 4);
+});
+
+// ---------------------------------------------------------- notifications
+
+const calls = async () => (await admin('select * from net.calls')).rows;
+const claim = async (pushId) => {
+  await db.exec('set role service_role');
+  try {
+    return (await db.query(`select * from public.claim_push('${pushId}')`)).rows;
+  } finally {
+    await admin('reset role');
+  }
+};
+
+test('traffic is announced once, after two confirmations', async () => {
+  await report(A, 1, { type: 'traffic', name: 'Hamra' });
+  await vote(B, 1, true);
+  await vote(B, 1, true); // The same person again does not count.
+  await vote(C, 1, false);
+  assert.equal((await calls()).length, 0);
+  await vote(D, 1, true);
+  await vote(E, 1, true);
+  const sent = await calls();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, 'https://x.test/functions/v1/notify-traffic');
+  assert.deepEqual(Object.keys(sent[0].body), ['id']); // No position or name.
+
+  const [push] = await claim(sent[0].body.id);
+  // The same square as in test/traffic_area_test.dart.
+  assert.equal(push.topic, 'traffic_1130_1183');
+  assert.equal(push.place_name, 'Hamra');
+  assert.deepEqual(await claim(sent[0].body.id), []); // Works only once.
+});
+
+test('potholes are not announced, nor anything without a project address', async () => {
+  await report(A, 1);
+  for (const u of [B, C, D]) await vote(u, 1, true);
+  await admin('delete from private.settings');
+  await report(A, 2, { type: 'traffic' });
+  for (const u of [B, C]) await vote(u, 2, true);
+  assert.equal((await calls()).length, 0);
+});
+
+test('the notification text and lifetime are right', () => {
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  const push = { topic: 't', severity: 'blocked', place_name: 'Hamra',
+    expires_at: '2026-01-01T00:30:00Z' };
+  const { message } = buildMessage(push, now);
+  assert.equal(message.notification.title, 'Road blocked nearby');
+  assert.equal(message.notification.body, 'Hamra, confirmed by other drivers');
+  assert.equal(message.android.ttl, '1800s');
+  assert.equal(buildMessage(push, now + 7200_000).message.android.ttl, '0s');
+});
+
+// --------------------------------------------------------------- backups
+
+test('a backup can be restored into an empty project', async () => {
+  await admin(`update auth.users set email = 'a@example.com' where id = '${A}'`);
+  await admin(`insert into auth.identities values ('${id(9)}', '${A}')`);
+  await report(A, 1, { name: 'شارع الحمرا' });
+  await report(A, 2, { type: 'traffic' });
+  await age(1, '90 days');
+  await vote(B, 2, true);
+  await vote(C, 2, true);
+  await admin('truncate net.calls');
+  const query = (sql, values) => db.query(sql, values);
+  const saved = JSON.parse(JSON.stringify(await save(query)));
+
+  await assert.rejects(restore(query, saved), /already has users/);
+  await admin('truncate auth.users cascade');
+  await restore(query, saved);
+  assert.deepEqual(await save(query), saved);
+  assert.equal((await calls()).length, 0); // Restoring notifies nobody.
+  await fails(as(null, 'select * from public.incidents'), '42501');
+  await report(A, 3);
+  assert.equal((await admin(`select * from private.rate_limits where user_id = '${A}'`)).rows.length, 1);
 });

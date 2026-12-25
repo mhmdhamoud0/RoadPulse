@@ -91,10 +91,12 @@ class RoadIncident {
         myVote: stillThere,
       );
 
+  RoadIncident withId(String id) => _copy(type, placeName, id: id);
+
   RoadIncident _copy(IncidentType type, String? placeName,
-      {int? yesVotes, int? noVotes, bool? myVote}) {
+      {String? id, int? yesVotes, int? noVotes, bool? myVote}) {
     return RoadIncident(
-      id: id,
+      id: id ?? this.id,
       type: type,
       timestamp: timestamp,
       source: source,

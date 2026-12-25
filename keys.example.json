@@ -1,5 +1,7 @@
 {
   "MAPTILER_KEY": "paste-your-free-maptiler-key-here",
   "SUPABASE_URL": "https://your-project.supabase.co",
-  "SUPABASE_PUBLISHABLE_KEY": "paste-the-publishable-key-never-the-secret-one"
+  "SUPABASE_PUBLISHABLE_KEY": "paste-the-publishable-key-never-the-secret-one",
+  "TURNSTILE_SITE_KEY": "",
+  "EMAIL_LOGIN": ""
 }

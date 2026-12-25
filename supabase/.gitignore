@@ -1,1 +1,4 @@
 node_modules/
+# Contains positions and email addresses. Never commit.
+backups/
+*.crt
