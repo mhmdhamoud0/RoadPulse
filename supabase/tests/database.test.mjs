@@ -111,6 +111,8 @@ test('apps cannot reach the private schema', async () => {
     `select private.check_rate('vote', 1, 1)`,
     'select * from private.push_outbox', 'select * from private.settings',
     `select * from public.claim_push('${id(1)}')`,
+    'select * from private.web_push', 'select public.web_push_keys()',
+    `select public.drop_web_push('{}')`,
   ]) await fails(as(A, sql), '42501');
 });
 
@@ -283,14 +285,16 @@ test('deleting your account erases everything of yours and nothing else', async 
 // ---------------------------------------------------------- notifications
 
 const calls = async () => (await admin('select * from net.calls')).rows;
-const claim = async (pushId) => {
+const server = async (sql) => {
   await db.exec('set role service_role');
   try {
-    return (await db.query(`select * from public.claim_push('${pushId}')`)).rows;
+    return (await db.query(sql)).rows;
   } finally {
     await admin('reset role');
   }
 };
+
+const claim = (pushId) => server(`select * from public.claim_push('${pushId}')`);
 
 test('traffic is announced once, after two confirmations', async () => {
   await report(A, 1, { type: 'traffic', name: 'Hamra' });
@@ -319,6 +323,56 @@ test('potholes are not announced, nor anything without a project address', async
   await report(A, 2, { type: 'traffic' });
   for (const u of [B, C]) await vote(u, 2, true);
   assert.equal((await calls()).length, 0);
+});
+
+const subscribe = (user, name, { host = 'fcm.googleapis.com', topics = ['traffic_1130_1183'] } = {}) =>
+  as(user, `select public.save_web_push('https://${host}/${name}', '${'k'.repeat(87)}',
+    '${'a'.repeat(22)}', array['${topics.join("','")}'])`);
+
+test('browsers in the area are notified, except those who know already', async () => {
+  await report(A, 1, { type: 'traffic' });
+  await subscribe(A, 'reporter');
+  await subscribe(B, 'voter');
+  await subscribe(D, 'nearby');
+  await subscribe(E, 'far', { topics: ['traffic_1_1'] });
+  await vote(B, 1, true);
+  await vote(C, 1, true);
+  const [push] = await claim((await calls())[0].body.id);
+  assert.deepEqual(push.browsers.map((b) => b.endpoint), ['https://fcm.googleapis.com/nearby']);
+  assert.equal(push.browsers[0].keys.auth, 'a'.repeat(22));
+});
+
+test('a browser belongs to one account, and is deleted with it', async () => {
+  const owners = async () => (await admin('select user_id from private.web_push')).rows.map((r) => r.user_id);
+  await subscribe(A, 'x');
+  await subscribe(B, 'x');
+  assert.deepEqual(await owners(), [B]);
+  await as(A, `select public.delete_web_push('https://fcm.googleapis.com/x')`);
+  assert.deepEqual(await owners(), [B]); // Not theirs any more.
+  await as(B, `select public.delete_web_push('https://fcm.googleapis.com/x')`);
+  assert.deepEqual(await owners(), []);
+  await subscribe(B, 'y');
+  await as(B, 'select public.delete_my_account()');
+  assert.deepEqual(await owners(), []);
+});
+
+test('only real push services and map squares are accepted', async () => {
+  for (const host of ['evil.example', 'fcm.googleapis.com.evil.example', 'fcm.googleapis.com@evil.example',
+    'localhost', '169.254.169.254']) {
+    await fails(subscribe(A, 'x', { host }), '23514');
+  }
+  await fails(subscribe(A, 'x', { topics: ['anything'] }), '22023');
+  await fails(subscribe(null, 'x'), '42501');
+  for (let i = 0; i < 10; i++) await subscribe(B, `n${i}`);
+  await fails(subscribe(B, 'n10'), 'PT429');
+});
+
+test('the browser key pair is created once', async () => {
+  const keys = async (arg) => (await server(`select public.web_push_keys(${arg}) as k`))[0].k;
+  await admin(`delete from private.settings where key = 'web_push_keys'`);
+  assert.equal(await keys('null'), null);
+  assert.deepEqual(await keys(`'{"publicKey":"1"}'`), { publicKey: '1' });
+  assert.deepEqual(await keys(`'{"publicKey":"2"}'`), { publicKey: '1' });
 });
 
 test('the notification text and lifetime are right', () => {

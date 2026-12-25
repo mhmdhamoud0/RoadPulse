@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../services/incident_service.dart';
@@ -33,7 +34,7 @@ class _YourDataSheetState extends State<_YourDataSheet> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete all your data?'),
         content: const Text('Your account, records and votes will be erased '
-            'from this phone and the online database. This cannot be undone.'),
+            'from this device and the online database. This cannot be undone.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -95,14 +96,17 @@ class _YourDataSheetState extends State<_YourDataSheet> {
           children: [
             Text('Your data', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: AppSpacing.md),
-            const Text(
+            Text(
               'Your records are stored online, in an account without your '
               'name. Nearby drivers see the place, type and '
               'day of a report (the exact time for traffic), but never who '
               'sent it or your speed.\n\n'
               'Traffic reports are deleted after 30 days. Bumps and potholes '
-              'stay until you delete them.',
-              style: TextStyle(color: AppColors.textSecondary, height: 1.4),
+              'stay until you delete them.'
+              '${kIsWeb ? '\n\nWhile traffic notifications are on, the server '
+                  'also keeps which area of a few km this browser is in.' : ''}',
+              style: const TextStyle(
+                  color: AppColors.textSecondary, height: 1.4),
             ),
             if (CloudConfig.emailLogin) ...[
               const SizedBox(height: AppSpacing.lg),

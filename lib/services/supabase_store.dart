@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/road_incident.dart';
+import '../utils/email_link.dart';
 import '../utils/cloud_config.dart';
 import 'incident_store.dart';
+import 'push_channel.dart';
 
 /// The real database. The rules that keep data safe are on the server, in
 /// supabase/migrations; nothing here is relied on for security.
-class SupabaseStore implements IncidentStore {
+class SupabaseStore implements IncidentStore, PushServer {
   SupabaseStore._(this._client, this._captcha);
 
   final SupabaseClient _client;
@@ -68,12 +71,18 @@ class SupabaseStore implements IncidentStore {
     return email == null || email.isEmpty ? null : email;
   }
 
+  /// Where the link in the email leads: back to this page. Phones have no
+  /// page, so there the link or code is pasted into the app.
+  String? get _emailRedirect =>
+      kIsWeb ? Uri.base.replace(query: '', fragment: '').toString() : null;
+
   @override
   Future<bool> sendEmailCode(String email) async {
     await _ensureSignedIn();
     try {
       await _client.auth
-          .updateUser(UserAttributes(email: email))
+          .updateUser(UserAttributes(email: email),
+              emailRedirectTo: _emailRedirect)
           .timeout(_timeout);
       return false;
     } on AuthException catch (e) {
@@ -83,6 +92,7 @@ class SupabaseStore implements IncidentStore {
         .signInWithOtp(
             email: email,
             shouldCreateUser: false,
+            emailRedirectTo: _emailRedirect,
             captchaToken: await _captcha())
         .timeout(_timeout);
     return true;
@@ -92,15 +102,75 @@ class SupabaseStore implements IncidentStore {
   Future<void> verifyEmailCode(String email, String code,
       {required bool hasAccount}) async {
     final previous = _client.auth.currentSession;
-    await _client.auth
-        .verifyOTP(
-            email: email,
-            token: code,
-            type: hasAccount ? OtpType.email : OtpType.emailChange)
-        .timeout(_timeout);
-    if (hasAccount && (previous?.user.isAnonymous ?? false)) {
-      _previousToken = previous!.accessToken;
+    final type = hasAccount ? OtpType.email : OtpType.emailChange;
+    final link = EmailLink.parse(code);
+    if (link == null) {
+      await _client.auth
+          .verifyOTP(email: email, token: code, type: type)
+          .timeout(_timeout);
+    } else if (link.token != null) {
+      await _client.auth
+          .verifyOTP(tokenHash: link.token, type: type)
+          .timeout(_timeout);
+    } else if (link.loginCode != null) {
+      await _client.auth
+          .exchangeCodeForSession(link.loginCode!)
+          .timeout(_timeout);
+    } else {
+      throw const FormatException('Not a login link');
     }
+    _rememberPrevious(previous);
+  }
+
+  @override
+  Future<bool> finishEmailLink(String loginCode) async {
+    final previous = _client.auth.currentSession;
+    await _client.auth.exchangeCodeForSession(loginCode).timeout(_timeout);
+    return _rememberPrevious(previous);
+  }
+
+  /// Returns true when another account is signed in now than in [previous].
+  bool _rememberPrevious(Session? previous) {
+    if (previous == null || previous.user.id == userId) return false;
+    if (previous.user.isAnonymous) _previousToken = previous.accessToken;
+    return true;
+  }
+
+  @override
+  Future<void> refreshAccount() =>
+      _client.auth.refreshSession().timeout(_timeout);
+
+  // ---- Notifications on the web ----
+
+  @override
+  String? get userId => _client.auth.currentUser?.id;
+
+  @override
+  Future<String> pushPublicKey() async {
+    final response = await _client.functions
+        .invoke('notify-traffic', method: HttpMethod.get)
+        .timeout(_timeout);
+    return (response.data as Map)['publicKey'] as String;
+  }
+
+  @override
+  Future<void> savePush(
+          {required String endpoint,
+          required String p256dh,
+          required String auth,
+          required Set<String> topics}) =>
+      _client.rpc<void>('save_web_push', params: {
+        'p_endpoint': endpoint,
+        'p_p256dh': p256dh,
+        'p_auth': auth,
+        'p_topics': topics.toList(),
+      }).timeout(_timeout);
+
+  @override
+  Future<void> deletePush(String endpoint) async {
+    if (_client.auth.currentSession == null) return; // Deleted with it.
+    await _client.rpc<void>('delete_web_push',
+        params: {'p_endpoint': endpoint}).timeout(_timeout);
   }
 
   @override

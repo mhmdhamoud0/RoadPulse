@@ -1,12 +1,12 @@
 {
-    "name": "roadpulse_app",
-    "short_name": "roadpulse_app",
+    "name": "RoadPulse",
+    "short_name": "RoadPulse",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#0A0E14",
+    "theme_color": "#0A0E14",
+    "description": "Road problems and traffic, reported by drivers near you.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

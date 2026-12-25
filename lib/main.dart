@@ -6,30 +6,53 @@ import 'services/supabase_store.dart';
 import 'utils/app_constants.dart';
 import 'utils/app_theme.dart';
 import 'utils/cloud_config.dart';
+// The web address only exists in a browser, so phones get the stub.
+import 'utils/browser_stub.dart' if (dart.library.js_interop) 'utils/browser.dart';
 import 'widgets/app_navigation.dart';
 import 'widgets/captcha_dialog.dart';
 
 /// Lets code without a BuildContext open a dialog (the security check).
 final _navigator = GlobalKey<NavigatorState>();
+final _messenger = GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await _connectDatabase();
-  await NotificationService.instance.init();
+  final emailLink = takeEmailLinkResult();
+  final store = await _connectDatabase();
+  await NotificationService.instance.init(store);
   runApp(const RoadPulseApp());
+  if (store != null) _finishEmailLink(emailLink);
 }
 
 /// If this fails, the app still opens and works on this phone only.
-Future<void> _connectDatabase() async {
-  if (CloudConfig.url.isEmpty) return; // No keys.json: nothing to connect to.
+Future<SupabaseStore?> _connectDatabase() async {
+  if (CloudConfig.url.isEmpty) return null; // No keys.json: nothing to connect to.
   try {
-    await IncidentService.instance.connect(
-        await SupabaseStore.open(captcha: () => showCaptcha(_navigator)));
+    final store =
+        await SupabaseStore.open(captcha: () => showCaptcha(_navigator));
+    await IncidentService.instance.connect(store);
+    return store;
   } on StateError catch (e) {
     debugPrint('Database is off. ${e.message}');
   } catch (e) {
     debugPrint('Database is off: ${e.runtimeType}');
   }
+  return null;
+}
+
+/// Web: you opened the link from a login email, and it led back here.
+Future<void> _finishEmailLink(({String? code, bool failed}) link) async {
+  if (link.code == null && !link.failed) return;
+  String message;
+  try {
+    if (link.failed) throw StateError('Expired or used');
+    await IncidentService.instance.finishEmailLink(link.code!);
+    message = 'Signed in as ${IncidentService.instance.accountEmail}';
+  } catch (_) {
+    message = 'That link did not work. Ask for a new one in the browser where '
+        'you want to sign in';
+  }
+  _messenger.currentState?.showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// Root widget: applies the theme, shows the main navigation frame, and
@@ -42,7 +65,6 @@ class RoadPulseApp extends StatefulWidget {
 }
 
 class _RoadPulseAppState extends State<RoadPulseApp> {
-  final _messenger = GlobalKey<ScaffoldMessengerState>();
   final _service = IncidentService.instance;
   late final AppLifecycleListener _lifecycle;
 

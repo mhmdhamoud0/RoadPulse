@@ -196,6 +196,24 @@ class IncidentService extends ChangeNotifier {
     unawaited(sync());
   }
 
+  /// After opening the link from the email in this browser.
+  Future<void> finishEmailLink(String loginCode) async {
+    await _whileNotSyncing(() async {
+      if (!_mineLoaded) await _loadMine();
+      if (await _store!.finishEmailLink(loginCode)) {
+        await _moveRecordsToNewAccount();
+      }
+    });
+    notifyListeners();
+    unawaited(sync());
+  }
+
+  /// The link may have been opened in another tab or on another device.
+  Future<void> refreshAccount() async {
+    await _store!.refreshAccount();
+    notifyListeners();
+  }
+
   /// The records on this phone join the ones of the account you signed in to.
   Future<void> _moveRecordsToNewAccount() async {
     // New ids, because the old ones still exist in the previous account.

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../services/incident_service.dart';
@@ -5,7 +6,7 @@ import '../utils/app_theme.dart';
 
 /// Adds an email address to the anonymous account, so the records can be
 /// opened again after a reinstall or on another phone. There is no password:
-/// signing in uses a code sent by email.
+/// signing in uses a link or code sent by email.
 class AccountSection extends StatefulWidget {
   const AccountSection({super.key});
 
@@ -51,16 +52,24 @@ class _AccountSectionState extends State<AccountSection> {
   void _sendCode() => _run(
         () async =>
             _hasAccount = await _service.sendEmailCode(_email.text.trim()),
-        'The code could not be sent. Check the address and your internet '
+        'The email could not be sent. Check the address and your internet '
         'connection, or try again in an hour.',
       );
 
   void _verify() => _run(() async {
-        await _service.verifyEmailCode(_email.text.trim(), _code.text.trim(),
-            hasAccount: _hasAccount!);
+        final code = _code.text.trim();
+        if (code.isEmpty) {
+          // Did they open the link, maybe in another tab?
+          await _service.refreshAccount();
+          if (_service.accountEmail == null) throw StateError('Not opened');
+        } else {
+          await _service.verifyEmailCode(_email.text.trim(), code,
+              hasAccount: _hasAccount!);
+        }
         _hasAccount = null;
         _code.clear();
-      }, 'That did not work. Check the code, or ask for a new one.');
+      }, 'Not confirmed yet. Open the link in the newest email, or paste the '
+          'link or code here.');
 
   void _signOut() => _run(
         _service.signOut,
@@ -82,7 +91,7 @@ class _AccountSectionState extends State<AccountSection> {
               child: const Text('Sign out')),
         ] else if (_hasAccount == null) ...[
           const Text('Add your email to keep your records after a reinstall, '
-              'or to open them on another phone.'),
+              'or to open them on another device.'),
           const SizedBox(height: AppSpacing.sm),
           TextField(
             controller: _email,
@@ -94,22 +103,24 @@ class _AccountSectionState extends State<AccountSection> {
           const SizedBox(height: AppSpacing.sm),
           FilledButton(
             onPressed: _busy || !_email.text.contains('@') ? null : _sendCode,
-            child: const Text('Email me a code'),
+            child: const Text('Send me an email'),
           ),
         ] else ...[
-          Text('Enter the code we sent to ${_email.text.trim()}.'),
+          Text(kIsWeb
+              ? 'We sent an email to ${_email.text.trim()}. Open the link in '
+                  'it, in this browser. Or paste the link or code here:'
+              : 'We sent an email to ${_email.text.trim()}. Copy the link or '
+                  'code in it, and paste it here:'),
           const SizedBox(height: AppSpacing.sm),
           TextField(
             controller: _code,
-            keyboardType: TextInputType.number,
             autofillHints: const [AutofillHints.oneTimeCode],
-            decoration: const InputDecoration(hintText: 'Code'),
-            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(hintText: 'Link or code'),
           ),
           const SizedBox(height: AppSpacing.sm),
           FilledButton(
-            onPressed: _busy || _code.text.trim().isEmpty ? null : _verify,
-            child: const Text('Confirm'),
+            onPressed: _busy ? null : _verify,
+            child: const Text('Continue'),
           ),
           TextButton(
             onPressed: _busy ? null : () => setState(() => _hasAccount = null),

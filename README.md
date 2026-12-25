@@ -37,8 +37,8 @@ Changes appear instantly, then join a queue that is uploaded when there is inter
 - Traffic reports disappear after 1 hour. Each "still there" vote keeps them for another hour, up to 6 hours.
 
 Two extras are built in but off until you set them up (see [docs/RELEASE.md](docs/RELEASE.md)):
-- **Email accounts:** keep your records after a reinstall, with a code by email instead of a password.
-- **Traffic notifications:** also when the app is closed, after two drivers confirm a report. Phones follow map squares of about 3 km, so their position is not sent to our database or to other drivers.
+- **Email accounts:** keep your records after a reinstall, with an emailed link or code instead of a password.
+- **Traffic notifications:** also when the app is closed, after two drivers confirm a report. Phones follow map squares of about 3 km through Firebase, so their position is not sent to our database for this. For browsers, the database keeps those squares while notifications are on. Other drivers never see them.
 
 To change the database, add a new numbered file to `supabase/migrations` instead of editing tables in the dashboard. Then the whole database can always be rebuilt from this repository.
 
@@ -69,7 +69,7 @@ Known limits:
 
 ### Requirements
 - [Flutter](https://docs.flutter.dev/get-started/install) 3.47 or newer (Dart 3.13)
-- An Android phone or emulator. Chrome also works for the interface, but a PC has no motion sensor.
+- An Android phone or emulator. Chrome on a computer works too, except bump detection: a PC has no motion sensor.
 - **Windows only:** turn on *Developer Mode* (Settings → System → For developers) so Flutter can build plugins.
 
 ### Run
@@ -152,7 +152,8 @@ lib/
 | `flutter_secure_storage` | Encrypted storage for the login and upload queue |
 | `uuid` | Unique record ids |
 | `firebase_core` + `firebase_messaging` | Traffic notifications |
-| `webview_flutter` | CAPTCHA before creating an account |
+| `webview_flutter` | CAPTCHA before creating an account (phones) |
+| `web` | CAPTCHA, notifications and email links in the browser |
 
 ---
 

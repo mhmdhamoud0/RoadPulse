@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -30,9 +31,13 @@ class AlertsScreen extends StatelessWidget {
         await notifications.turnOff();
         message = 'Traffic notifications are off';
       } else if (await notifications.turnOn()) {
-        message = 'You will hear about confirmed traffic near you';
+        message = LocationService.instance.lastPosition == null
+            ? 'On. Allow location too, so RoadPulse knows your area'
+            : 'You will hear about confirmed traffic near you';
       } else {
-        message = 'Allow notifications for RoadPulse in your phone settings';
+        message = kIsWeb
+            ? 'Allow notifications next to the web address, then try again'
+            : 'Allow notifications for RoadPulse in your phone settings';
       }
     } catch (_) {
       message = 'That did not work. Check your internet connection';

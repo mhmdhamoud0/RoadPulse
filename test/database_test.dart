@@ -78,6 +78,16 @@ class _FakeStore implements IncidentStore {
   }
 
   @override
+  Future<bool> finishEmailLink(String loginCode) async {
+    await verifyEmailCode('a@b.c', loginCode,
+        hasAccount: otherAccount.isNotEmpty);
+    return otherAccount.isNotEmpty;
+  }
+
+  @override
+  Future<void> refreshAccount() async {}
+
+  @override
   Future<void> discardPreviousAccount() async => discarded = true;
 
   @override
@@ -323,6 +333,17 @@ void main() {
       expect(store.discarded, isTrue);
     });
 
+    test('opening the link in the email does the same', () async {
+      store.otherAccount['other'] = _incident('other', name: 'Old phone');
+      service.add(_incident('new', name: 'This phone'));
+      await pumpEventQueue();
+      await service.finishEmailLink('code');
+      await pumpEventQueue();
+      expect(store.rows.values.map((i) => i.placeName).toSet(),
+          {'This phone', 'Old phone'});
+      expect(store.discarded, isTrue);
+    });
+
     test('a wrong code changes nothing', () async {
       service.add(_incident('a'));
       await pumpEventQueue();
@@ -421,25 +442,25 @@ void main() {
           const MaterialApp(home: Scaffold(body: AccountSection())));
       await tester.enterText(find.byType(TextField), 'a@example.com');
       await tester.pump();
-      await tester.tap(find.text('Email me a code'));
+      await tester.tap(find.text('Send me an email'));
       await settle(tester);
 
       store.wrongCode = true;
       await tester.enterText(find.byType(TextField), '111111');
       await tester.pump();
-      await tester.tap(find.text('Confirm'));
+      await tester.tap(find.text('Continue'));
       await settle(tester);
-      expect(find.textContaining('Check the code'), findsOneWidget);
+      expect(find.textContaining('Not confirmed yet'), findsOneWidget);
 
       store.wrongCode = false;
-      await tester.tap(find.text('Confirm'));
+      await tester.tap(find.text('Continue'));
       await settle(tester);
       expect(find.text('Signed in as a@example.com'), findsOneWidget);
-      expect(find.textContaining('Check the code'), findsNothing);
+      expect(find.textContaining('Not confirmed yet'), findsNothing);
 
       await tester.tap(find.text('Sign out'));
       await settle(tester);
-      expect(find.text('Email me a code'), findsOneWidget);
+      expect(find.text('Send me an email'), findsOneWidget);
     });
   });
 

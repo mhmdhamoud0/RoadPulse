@@ -84,7 +84,7 @@ class _ReportTrafficScreenState extends State<ReportTrafficScreen> {
       title: 'Report traffic',
       subtitle: IncidentService.instance.isConnected
           ? 'Nearby drivers will see it, but not who sent it'
-          : 'Saved on this phone only',
+          : 'Saved on this device only',
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
             AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.lg),

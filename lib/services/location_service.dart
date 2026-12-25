@@ -193,7 +193,7 @@ class LocationService extends ChangeNotifier {
         LocationStatus.unknown => 'Checking location…',
         LocationStatus.serviceDisabled => kIsWeb
             ? 'Location is unavailable in this browser.'
-            : 'Location is turned off on this phone.',
+            : 'Location is turned off on this device.',
         LocationStatus.denied => 'RoadPulse needs location access to place incidents on the map.',
         LocationStatus.deniedForever => kIsWeb
             ? 'Location access was blocked in this browser.'

@@ -40,13 +40,21 @@ abstract class IncidentStore {
   /// The address of your account, or null while it is anonymous.
   String? get accountEmail;
 
-  /// Emails a login code. Returns true when the address already has an
+  /// Emails a login code or link. Returns true when the address already has an
   /// account, and false when it will be added to the current one.
   Future<bool> sendEmailCode(String email);
 
   /// Finishes adding the address, or signs in to the account it already has.
+  /// [code] can also be the whole link from the email.
   Future<void> verifyEmailCode(String email, String code,
       {required bool hasAccount});
+
+  /// Finishes after the link was opened in this browser. Returns true when it
+  /// signed in to another account than before.
+  Future<bool> finishEmailLink(String loginCode);
+
+  /// Asks the server for the current state of your account.
+  Future<void> refreshAccount();
 
   /// Deletes the anonymous account that this phone used before signing in to
   /// an existing one.
