@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Map tiles are downloaded from OpenStreetMap. -->
+    <!-- Map tiles and the online database (https only, see below). -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- GPS position and speed for Drive Mode and incident locations. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
@@ -7,7 +7,9 @@
     <application
         android:label="RoadPulse"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -7,6 +7,7 @@ import '../utils/formatters.dart';
 import '../widgets/incident_card.dart';
 import '../widgets/incident_details_sheet.dart';
 import '../widgets/reusable_components.dart';
+import '../widgets/your_data_sheet.dart';
 import 'export_report_screen.dart';
 
 /// Screen 5 — My Road Log: every recorded incident, filterable by type.
@@ -39,6 +40,12 @@ class _RoadLogScreenState extends State<RoadLogScreen> {
           title: 'Road log',
           subtitle: total == 1 ? '1 record' : '$total records',
           actions: [
+            if (service.isConnected)
+              HeaderIconButton(
+                icon: Icons.shield_outlined,
+                tooltip: 'Your data',
+                onPressed: () => showYourData(context),
+              ),
             HeaderIconButton(
               icon: Icons.ios_share_rounded,
               tooltip: 'Export report',

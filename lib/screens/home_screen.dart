@@ -244,8 +244,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   List<Marker> _buildMarkers() {
     final incidents =
-        IncidentService.instance.incidents.where((i) => i.hasLocation).toList();
-    // The list is newest-first, so the first one gets the pulse.
+        IncidentService.instance.visible.where((i) => i.hasLocation).toList();
+    // Yours come first, newest first, so the first one gets the pulse.
     final newestId = incidents.isEmpty ? null : incidents.first.id;
 
     final markers = <Marker>[

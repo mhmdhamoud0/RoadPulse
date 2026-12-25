@@ -79,7 +79,9 @@ class IncidentCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                Formatters.time(incident.timestamp),
+                incident.hasExactTime
+                    ? Formatters.time(incident.timestamp)
+                    : Formatters.dayMonth(incident.timestamp),
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   fontFeatures: [FontFeature.tabularFigures()],

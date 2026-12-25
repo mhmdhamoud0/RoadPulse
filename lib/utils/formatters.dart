@@ -20,6 +20,10 @@ class Formatters {
     return '${_twoDigits(t.day)}/${_twoDigits(t.month)}/${t.year}, ${time(t)}';
   }
 
+  /// "28/11"
+  static String dayMonth(DateTime t) =>
+      '${_twoDigits(t.day)}/${_twoDigits(t.month)}';
+
   /// "04:37" or "1:04:37"
   static String duration(Duration d) {
     final minutes = _twoDigits(d.inMinutes.remainder(60));

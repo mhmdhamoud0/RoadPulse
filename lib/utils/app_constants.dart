@@ -72,4 +72,14 @@ class AppConstants {
 
   /// Incidents within this distance of the user are shown as "nearby".
   static const alertRadiusMeters = 2000.0;
+
+  // ---- Database ----
+
+  /// How often to look for new reports nearby. The server allows at most 10
+  /// requests per minute (see supabase/migrations).
+  static const syncInterval = Duration(seconds: 45);
+
+  /// Bumps or potholes closer together than this are shown as one pin. The
+  /// server uses the same value for other drivers' reports.
+  static const mergeRadiusMeters = 15.0;
 }

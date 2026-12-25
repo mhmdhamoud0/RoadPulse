@@ -4,6 +4,7 @@ import '../models/road_incident.dart';
 import '../services/incident_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/place_name.dart';
 import 'reusable_components.dart';
 
 /// Opens a bottom sheet with every detail of one incident.
@@ -91,22 +92,30 @@ class _IncidentDetailsSheet extends StatelessWidget {
                       horizontal: AppSpacing.md, vertical: AppSpacing.xs),
                   child: Column(children: _detailRows(context, incident)),
                 ),
-                if (incident.type != IncidentType.traffic) ...[
+                if (incident.isMine &&
+                    incident.type != IncidentType.traffic) ...[
                   const SizedBox(height: AppSpacing.lg),
                   const SectionHeader(title: 'What was it?'),
                   _TypeSelector(incident: incident),
                 ],
-                const SizedBox(height: AppSpacing.lg),
-                OutlinedButton.icon(
-                  onPressed: () => _confirmDelete(context),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.danger,
-                    side: BorderSide(
-                        color: AppColors.danger.withValues(alpha: 0.4)),
+                if (!incident.isMine) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  const SectionHeader(title: 'Still there?'),
+                  _VoteButtons(incident: incident),
+                ],
+                if (incident.isMine) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  OutlinedButton.icon(
+                    onPressed: () => _confirmDelete(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.danger,
+                      side: BorderSide(
+                          color: AppColors.danger.withValues(alpha: 0.4)),
+                    ),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete record'),
                   ),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  label: const Text('Delete record'),
-                ),
+                ],
               ],
             ),
           ),
@@ -124,14 +133,22 @@ class _IncidentDetailsSheet extends StatelessWidget {
       _DetailRow(
         icon: Icons.place_rounded,
         label: 'Place',
-        value: incident.hasPlaceName ? incident.placeName! : 'Add a name',
-        valueColor: incident.hasPlaceName ? null : AppColors.accent,
-        onTap: () => _editPlaceName(context, incident),
+        value: incident.hasPlaceName
+            ? incident.placeName!
+            : (incident.isMine ? 'Add a name' : 'Unnamed place'),
+        valueColor: incident.hasPlaceName || !incident.isMine
+            ? null
+            : AppColors.accent,
+        onTap: incident.isMine
+            ? () => _editPlaceName(context, incident)
+            : null,
       ),
       _DetailRow(
         icon: Icons.schedule_rounded,
         label: 'Time',
-        value: Formatters.dateTime(incident.timestamp),
+        value: incident.hasExactTime
+            ? Formatters.dateTime(incident.timestamp)
+            : Formatters.dayMonth(incident.timestamp),
       ),
       _DetailRow(
         icon: Icons.push_pin_outlined,
@@ -181,9 +198,11 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                incident.source == IncidentSource.sensor
-                    ? 'Detected by motion sensor'
-                    : 'Reported by you',
+                !incident.isMine
+                    ? 'Reported by another driver'
+                    : incident.source == IncidentSource.sensor
+                        ? 'Detected by motion sensor'
+                        : 'Reported by you',
                 style: const TextStyle(color: AppColors.textSecondary),
               ),
             ],
@@ -241,6 +260,81 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
+/// Asks whether another driver's report is still there. Enough "gone" answers
+/// hide it for everyone; "still there" keeps traffic visible longer.
+class _VoteButtons extends StatefulWidget {
+  const _VoteButtons({required this.incident});
+
+  final RoadIncident incident;
+
+  @override
+  State<_VoteButtons> createState() => _VoteButtonsState();
+}
+
+class _VoteButtonsState extends State<_VoteButtons> {
+  bool _sending = false;
+  bool _failed = false;
+
+  Future<void> _vote(bool stillThere) async {
+    setState(() {
+      _sending = true;
+      _failed = false;
+    });
+    var failed = false;
+    try {
+      await IncidentService.instance
+          .vote(widget.incident.id, stillThere: stillThere);
+    } catch (_) {
+      failed = true;
+    }
+    if (!mounted) return; // The sheet was closed meanwhile.
+    setState(() {
+      _sending = false;
+      _failed = failed;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final incident = widget.incident;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(
+                value: true,
+                label: Text('Still there'),
+                icon: Icon(Icons.check_rounded)),
+            ButtonSegment(
+                value: false,
+                label: Text('Gone'),
+                icon: Icon(Icons.close_rounded)),
+          ],
+          selected: {?incident.myVote},
+          emptySelectionAllowed: true,
+          onSelectionChanged: _sending
+              ? null
+              // Tapping your current answer again gives an empty set.
+              : (choice) {
+                  if (choice.isNotEmpty) _vote(choice.first);
+                },
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          _failed
+              ? 'Your answer could not be sent. Please try again.'
+              : '${incident.yesVotes} still there · ${incident.noVotes} gone',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+              fontSize: 13,
+              color: _failed ? AppColors.danger : AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+}
+
 /// Lets the user correct a sensor guess: Bump ↔ Pothole.
 class _TypeSelector extends StatelessWidget {
   const _TypeSelector({required this.incident});
@@ -290,8 +384,10 @@ class _PlaceNameDialogState extends State<_PlaceNameDialog> {
       content: TextField(
         controller: _controller,
         autofocus: true,
+        maxLength: maxPlaceNameLength,
         textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(hintText: 'e.g. Hamra Street'),
+        decoration: const InputDecoration(
+            hintText: 'e.g. Hamra Street', counterText: ''),
         onSubmitted: (_) => _save(),
       ),
       actions: [

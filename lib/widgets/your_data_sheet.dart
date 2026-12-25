@@ -1,0 +1,115 @@
+import 'package:flutter/material.dart';
+
+import '../services/incident_service.dart';
+import '../utils/app_theme.dart';
+
+/// Explains what is stored online, and lets the user erase all of it.
+void showYourData(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => const _YourDataSheet(),
+  );
+}
+
+class _YourDataSheet extends StatefulWidget {
+  const _YourDataSheet();
+
+  @override
+  State<_YourDataSheet> createState() => _YourDataSheetState();
+}
+
+class _YourDataSheetState extends State<_YourDataSheet> {
+  bool _erasing = false;
+  bool _failed = false;
+
+  Future<void> _erase() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete all your data?'),
+        content: const Text('Your account, records and votes will be erased '
+            'from this phone and the online database. This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete everything'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _erasing = true;
+      _failed = false;
+    });
+    try {
+      await IncidentService.instance.eraseMyData();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _erasing = false;
+          _failed = true;
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('All your data was deleted')));
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Your data', style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: AppSpacing.md),
+            const Text(
+              'Your records are stored online under an anonymous account that '
+              'only this phone can use. Nearby drivers see the place, type and '
+              'day of a report (the exact time for traffic), but never who '
+              'sent it or your speed.\n\n'
+              'Traffic reports are deleted after 30 days. Bumps and potholes '
+              'stay until you delete them.',
+              style: TextStyle(color: AppColors.textSecondary, height: 1.4),
+            ),
+            if (_failed) ...[
+              const SizedBox(height: AppSpacing.md),
+              const Text(
+                'Nothing was deleted: the database could not be reached. '
+                'Check your internet connection and try again.',
+                style: TextStyle(color: AppColors.danger),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            OutlinedButton.icon(
+              onPressed: _erasing ? null : _erase,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                side: BorderSide(color: AppColors.danger.withValues(alpha: 0.4)),
+              ),
+              icon: const Icon(Icons.delete_forever_rounded),
+              label: Text(_erasing ? 'Deleting…' : 'Delete my data'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

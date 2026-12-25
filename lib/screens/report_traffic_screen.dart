@@ -5,10 +5,12 @@ import '../models/road_incident.dart';
 import '../services/incident_service.dart';
 import '../services/location_service.dart';
 import '../utils/app_theme.dart';
+import '../utils/place_name.dart';
 import '../widgets/reusable_components.dart';
 
 /// Screen 3 — Report Traffic: name the place, pick how bad it is, save.
-/// Saved on this phone only (no sharing with other drivers).
+/// Shared with nearby drivers, without your identity, when the database is
+/// connected. Otherwise it stays on this phone.
 class ReportTrafficScreen extends StatefulWidget {
   const ReportTrafficScreen({super.key});
 
@@ -23,7 +25,7 @@ class _ReportTrafficScreenState extends State<ReportTrafficScreen> {
   TrafficSeverity? _severity;
 
   bool get _canSubmit =>
-      _severity != null && _placeController.text.trim().isNotEmpty;
+      _severity != null && cleanPlaceName(_placeController.text) != null;
 
   @override
   void initState() {
@@ -54,7 +56,7 @@ class _ReportTrafficScreenState extends State<ReportTrafficScreen> {
     final service = IncidentService.instance;
     final position = _position;
     final speed = position?.speed;
-    final place = _placeController.text.trim();
+    final place = cleanPlaceName(_placeController.text) ?? '';
 
     service.add(RoadIncident(
       id: service.newId(),
@@ -80,7 +82,9 @@ class _ReportTrafficScreenState extends State<ReportTrafficScreen> {
   Widget build(BuildContext context) {
     return PageScaffold(
       title: 'Report traffic',
-      subtitle: 'Saved on this phone only',
+      subtitle: IncidentService.instance.isConnected
+          ? 'Nearby drivers will see it, but not who sent it'
+          : 'Saved on this phone only',
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
             AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.lg),
@@ -88,11 +92,13 @@ class _ReportTrafficScreenState extends State<ReportTrafficScreen> {
           const SectionHeader(title: 'Where are you?'),
           TextField(
             controller: _placeController,
+            maxLength: maxPlaceNameLength,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             decoration: const InputDecoration(
               hintText: 'Road or place name, e.g. Hamra Street',
+              counterText: '', // Hide the "0/80" counter.
               prefixIcon: Icon(Icons.place_rounded, color: AppColors.accent),
             ),
             // Rebuild so the Save button enables/disables as you type.

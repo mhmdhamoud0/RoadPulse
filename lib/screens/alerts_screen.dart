@@ -15,8 +15,8 @@ import '../widgets/reusable_components.dart';
 /// One incident plus its distance from you (null = unknown).
 typedef _Alert = ({RoadIncident incident, double? meters});
 
-/// Screen 4 — Alerts: the road problems *you* recorded, nearest first.
-/// (Nothing here comes from other drivers; RoadPulse has no backend.)
+/// Screen 4 — Alerts: road problems recorded by you and, when the database
+/// is connected, by other drivers near you. Nearest first.
 class AlertsScreen extends StatelessWidget {
   const AlertsScreen({super.key});
 
@@ -30,7 +30,7 @@ class AlertsScreen extends StatelessWidget {
       listenable: Listenable.merge([service, location]),
       builder: (context, _) {
         final position = location.lastPosition;
-        final alerts = _withDistances(service.incidents, position);
+        final alerts = _withDistances(service.visible, position);
 
         final nearby = alerts
             .where((a) =>
@@ -44,13 +44,18 @@ class AlertsScreen extends StatelessWidget {
 
         return PageScaffold(
           title: 'Alerts',
-          subtitle: 'Road problems you recorded, nearest first',
+          subtitle: service.isConnected
+              ? 'Reported by you and drivers nearby'
+              : 'Road problems you recorded, nearest first',
           body: alerts.isEmpty
-              ? const EmptyState(
+              ? EmptyState(
                   icon: Icons.notifications_none_rounded,
                   title: 'All clear',
-                  message: 'Road problems you record will show up here, '
-                      'sorted by how close they are to you.',
+                  message: service.isConnected
+                      ? 'Road problems near you will show up here, '
+                          'sorted by how close they are.'
+                      : 'Road problems you record will show up here, '
+                          'sorted by how close they are to you.',
                 )
               : ListView(
                   padding: const EdgeInsets.fromLTRB(AppSpacing.md,
@@ -170,7 +175,7 @@ class _NearbySummary extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   closest == null
-                      ? 'Nothing recorded within '
+                      ? 'Nothing reported within '
                           '${Formatters.distance(AppConstants.alertRadiusMeters)} of you.'
                       : 'Closest: ${_name(closest.incident)}, '
                           '${Formatters.distance(closest.meters!)} away',

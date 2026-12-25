@@ -49,3 +49,4 @@ app.*.map.json
 
 # Private API keys (see keys.example.json). Never commit this file.
 keys.json
+.env

@@ -1,3 +1,5 @@
 {
-  "MAPTILER_KEY": "paste-your-free-maptiler-key-here"
+  "MAPTILER_KEY": "paste-your-free-maptiler-key-here",
+  "SUPABASE_URL": "https://your-project.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "paste-the-publishable-key-never-the-secret-one"
 }

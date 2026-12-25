@@ -15,7 +15,7 @@ CSCI410 Mobile Application – Project 1 · Flutter / Dart · Android
 | **Home Map** | Every recorded problem as a colored pin (red pothole, amber bump, blue traffic), your live position, zoom controls and three map styles: Color, Dark and Satellite. |
 | **Drive Mode** | Live speed gauge, live "road shock" meter, start/stop detection, bumps counted per drive, one-tap *Mark pothole*. Bumps are detected automatically from the real accelerometer and saved with their GPS position. |
 | **Report Traffic** | Type the road name, choose *Slow / Heavy / Blocked*, save. A map pin is added if GPS is available. |
-| **Alerts** | Your recorded problems sorted by distance from where you are now ("Pothole on Hamra Street, 350 m away"). |
+| **Alerts** | Problems recorded by you and nearby drivers, sorted by distance from where you are now ("Pothole on Hamra Street, 350 m away"). |
 | **My Road Log** | Full history with *All / Potholes / Bumps / Traffic* filters. Tap a record to see details, name the place, relabel a bump as a pothole, or delete it. |
 | **Export Report** | Totals, traffic severity breakdown, a ranking of the worst places, and **Share report** (as text through Android's share menu). |
 
@@ -28,10 +28,36 @@ The detection logic is in `lib/services/sensor_service.dart` (`BumpDetector`). F
 
 All values can be tuned in `lib/utils/app_constants.dart`.
 
-### No database, no backend
-As required by the assignment, RoadPulse has **no database** (local or online), no Firebase and no backend server. Records are kept **in memory** while the app runs and are cleared when it closes. Use **Share report** to keep a copy.
+### Online database (optional)
+Records are saved in a Supabase (PostgreSQL) database and shared, without your identity, with drivers within about 2 km. Without database keys, the app works on one phone and keeps records in memory only.
 
-The only network use is downloading map images from OpenStreetMap (and from MapTiler for the optional satellite view).
+Changes appear instantly, then join a queue that is uploaded when there is internet.
+
+- Several reports of the same bump or pothole within 15 m are shown as one pin.
+- Traffic reports disappear after 1 hour. Each "still there" vote keeps them for another hour, up to 6 hours.
+
+To change the database, add a new numbered file to `supabase/migrations` instead of editing tables in the dashboard. Then the whole database can always be rebuilt from this repository.
+
+### Security and privacy
+The app is not trusted: every rule is enforced by the server, in `supabase/migrations`.
+
+| Risk | Protection |
+|---|---|
+| Reading or changing someone else's records | Row Level Security: you can only touch your own rows |
+| Pretending to be another user | The server fills in the owner; the app has no permission to set it |
+| Tracking a driver through shared reports | Other drivers never receive the user id, speed or impact, and see only the day of a bump, not the time |
+| Spam and mass downloading | Limits per user: 60 new records, 60 edits, 20 votes and 10 nearby searches per minute, plus daily limits |
+| False or outdated reports | Drivers answer "Still there?". Three "gone" votes that outnumber "still there" hide a report |
+| Keeping data forever | Traffic reports are deleted after 30 days; *Your data* in the road log erases everything at once |
+| Bad or misleading data | The database checks every value and refuses hidden text characters |
+| Stolen login or queue from the phone's files | Encrypted with `flutter_secure_storage`; Android backup is off |
+| Listening on the network | https only |
+| Leaking the admin key | The app refuses to connect with a secret/service key |
+
+Known limits:
+- Someone can still send a false report, or create several anonymous accounts. Turn on CAPTCHA protection before a public release.
+- Records belong to an anonymous account on the phone. Uninstalling the app or clearing its data loses access to them.
+- Place names you type are visible to nearby drivers, so don't enter private information.
 
 ---
 
@@ -60,11 +86,27 @@ The satellite style uses a free MapTiler key, which is **not** included in this 
    ```
 Without a key, the app works normally and the Satellite option is simply hidden.
 
+### Optional: online database
+1. Create a project at [supabase.com](https://supabase.com).
+2. In **SQL Editor**, run every file in `supabase/migrations`, in order of file name. (Or use the Supabase CLI: `supabase link`, then `supabase db push`.)
+3. In **Authentication** settings, allow **anonymous sign-ins**.
+4. Copy the project URL and the **publishable** key (never the secret or service_role key) into `keys.json`, next to the MapTiler key.
+5. Run with `flutter run --dart-define-from-file=keys.json`.
+
 ### Tests
 ```bash
 flutter test
 ```
+Database security tests (they need [Node.js](https://nodejs.org), but no Supabase account):
+```bash
+cd supabase
+npm install
+npm test
+```
+GitHub runs both on every push (`.github/workflows/tests.yml`).
+
 - Unit tests for the bump-detection maths and the report summary.
+- Unit tests for the upload queue, place names and key checks.
 - Widget tests for navigation and the report-traffic flow.
 
 ---
@@ -77,7 +119,9 @@ lib/
 ├── models/
 │   └── road_incident.dart        Data model (type, time, place, position…)
 ├── services/
-│   ├── incident_service.dart     In-memory list of records (ChangeNotifier)
+│   ├── incident_service.dart     List of records + upload queue (ChangeNotifier)
+│   ├── incident_store.dart       What the service needs from a database
+│   ├── supabase_store.dart       The real database (Supabase)
 │   ├── location_service.dart     GPS, permissions, speed
 │   ├── sensor_service.dart       Accelerometer + BumpDetector
 │   └── export_service.dart       Report summary and share text
@@ -86,6 +130,8 @@ lib/
 └── utils/
     ├── app_theme.dart            Colors, spacing, theme, page transitions
     ├── app_constants.dart        Tunable values (thresholds, map settings)
+    ├── cloud_config.dart         Database address and key checks
+    ├── place_name.dart           Cleans typed place names
     └── formatters.dart           Date, time and distance text
 ```
 
@@ -98,13 +144,16 @@ lib/
 | `geolocator` | GPS position, speed, permissions, distances |
 | `flutter_map` + `latlong2` | Map and markers |
 | `share_plus` | Sharing the report |
+| `supabase_flutter` | Online database and anonymous sign-in |
+| `flutter_secure_storage` | Encrypted storage for the login and upload queue |
+| `uuid` | Unique record ids |
 
 ---
 
 ## Limitations
 - Bump detection needs a real phone; it was tuned from typical values and may need adjusting after road testing.
 - An accelerometer can't reliably tell a pothole from a speed bump, so detections are saved as **Bump** and can be relabelled in the log.
-- Data is not saved between sessions (no database, by design).
+- Without database keys, data is not saved between sessions.
 - Map tiles need an internet connection.
 
 ## Credits
